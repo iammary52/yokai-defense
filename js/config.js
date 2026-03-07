@@ -13,7 +13,7 @@ const CONFIG = {
   STARTING_GOLD: 200,
   TOTAL_WAVES: 20,
 
-  WAVE_GOLD_BONUS: 70,   // 웨이브 완료 시 마력 보너스
+  WAVE_GOLD_BONUS: 250,  // 웨이브 완료 시 마력 보너스
   KILL_GOLD: { small: 8, normal: 15, large: 25, boss: 80 },
 
   // 격자 맵 정의 (1=길, 0=배치 가능, 2=시작, 3=끝)
