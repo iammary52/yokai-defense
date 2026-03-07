@@ -1,0 +1,446 @@
+/* =============================================
+   game.js - 메인 게임 루프 & 상태 관리
+   ============================================= */
+'use strict';
+
+const Game = (() => {
+    /* ======== 상태 ======== */
+    let _state = null;
+    let _lastTime = 0;
+    let _rafId = null;
+
+    /* ======== 게임 초기화 ======== */
+    function startGame() {
+        // 기존 루프 정지
+        if (_rafId) cancelAnimationFrame(_rafId);
+
+        // 캔버스 크기를 게임 영역에 맞게 동적으로 설정
+        const area = document.getElementById('game-area');
+        const canvas = document.getElementById('game-canvas');
+        const cols = CONFIG.MAP_GRID[0].length;
+        const rows = CONFIG.MAP_GRID.length;
+
+        // 게임 영역 크기에 맞춰 셀 크기 결정
+        const areaW = area.clientWidth || window.innerWidth;
+        const areaH = area.clientHeight || (window.innerHeight - 60 - 160);
+        const cellByW = Math.floor(areaW / cols);
+        const cellByH = Math.floor(areaH / rows);
+        const cellSize = Math.max(50, Math.min(cellByW, cellByH, 80));
+
+        const W = cols * cellSize;
+        const H = rows * cellSize;
+
+        Renderer.init(canvas);
+        Renderer.resize(W, H, cellSize);
+        canvas.style.width = W + 'px';
+        canvas.style.height = H + 'px';
+
+        // 경로 계산
+        Pathfinder.buildPath(CONFIG.MAP_GRID, cellSize);
+
+        // 상태 초기화
+        _state = {
+            lives: CONFIG.STARTING_LIVES,
+            gold: CONFIG.STARTING_GOLD,
+            score: 0,
+            totalKills: 0,
+            wave: 0,
+            speed: 1,
+            paused: false,
+            phase: 'idle', // idle | spawning | wave | between
+            towers: [],
+            enemies: [],
+            projectiles: [],
+            particles: [],
+
+            // 웨이브 스폰 상태
+            _spawnQueue: [],
+            _spawnTimer: 0,
+            _enemiesLeft: 0,
+
+            cellSize,
+            cols, rows,
+        };
+
+        UI.showScreen('game-screen');
+        UI.buildTowerShop();
+        UI.updateHUD(_state);
+        UI.setWaveBtn(true, '첫 웨이브 시작!');
+        UI.updateTowerCardAffordability(_state.gold);
+
+        // 입력 이벤트 등록
+        _registerInputs(canvas, cellSize);
+
+        // 벚꽃 파티클
+        _initSakura();
+
+        // 게임 루프 시작
+        _lastTime = performance.now();
+        _rafId = requestAnimationFrame(_loop);
+    }
+
+    function stopGame() {
+        if (_rafId) { cancelAnimationFrame(_rafId); _rafId = null; }
+    }
+
+    /* ======== 웨이브 시작 ======== */
+    function startWave() {
+        if (!_state || _state.phase !== 'idle') return;
+        if (_state.wave >= CONFIG.TOTAL_WAVES) return;
+
+        _state.wave++;
+        const waveDef = WAVES[_state.wave - 1];
+
+        // 스폰 큐 빌드
+        _state._spawnQueue = [];
+        waveDef.groups.forEach(group => {
+            let delay = 0;
+            for (let i = 0; i < group.count; i++) {
+                _state._spawnQueue.push({ type: group.type, delay });
+                delay += group.interval;
+            }
+        });
+        // 딜레이 기준 정렬
+        _state._spawnQueue.sort((a, b) => a.delay - b.delay);
+
+        _state._spawnTimer = 0;
+        _state._enemiesLeft = _state._spawnQueue.length;
+        _state.phase = 'spawning';
+
+        UI.setWaveBtn(false, `웨이브 ${_state.wave} 진행중...`);
+        UI.showWaveAnnounce(`⚔️ 웨이브 ${_state.wave} 시작!`);
+    }
+
+    /* ======== 게임 루프 ======== */
+    function _loop(now) {
+        if (!_state) return;
+        _rafId = requestAnimationFrame(_loop);
+
+        const rawDt = Math.min((now - _lastTime) / 1000, 0.05); // 최대 50ms
+        _lastTime = now;
+
+        if (_state.paused) {
+            _render();
+            return;
+        }
+
+        const dt = rawDt * _state.speed;
+        _update(dt);
+        _render();
+    }
+
+    /* ======== 업데이트 ======== */
+    function _update(dt) {
+        // 스폰
+        if (_state.phase === 'spawning') {
+            _state._spawnTimer += dt;
+            while (_state._spawnQueue.length > 0 &&
+                _state._spawnTimer >= _state._spawnQueue[0].delay) {
+                const item = _state._spawnQueue.shift();
+                _spawnEnemy(item.type);
+            }
+            if (_state._spawnQueue.length === 0) {
+                _state.phase = 'wave';
+            }
+        }
+
+        // 적 이동
+        _state.enemies.forEach(e => {
+            if (!e.isDead) e.update(dt);
+        });
+
+        // 적 도달 처리
+        _state.enemies.forEach(e => {
+            if (e.isReached) {
+                _state.lives = Math.max(0, _state.lives - 1);
+                UI.pulseHUD('hud-lives');
+            }
+        });
+
+        // 죽은 적 제거 (보상 지급)
+        const before = _state.enemies.length;
+        _state.enemies = _state.enemies.filter(e => !e.isDead);
+
+        // 적 처치 보상 - 파괴된 적 추적을 위해 별도 처리
+        // (실제 처치는 Enemy.takeDamage에서 isDead set, 여기서 정리)
+
+        // 타워 공격
+        _state.towers.forEach(t => {
+            const projs = t.update(dt, _state.enemies);
+            _state.projectiles.push(...projs);
+        });
+
+        // 투사체 이동
+        _state.projectiles.forEach(p => p.update(dt, _state.enemies));
+        _state.projectiles = _state.projectiles.filter(p => !p.isDone);
+
+        // 파티클
+        _state.particles.forEach(p => p.update(dt));
+        _state.particles = _state.particles.filter(p => !p.isDone);
+
+        // 적 처치 보상 처리 (적 제거 전 체크)
+        // isDead이면서 isReached가 아닌 경우 = 처치
+        // 이미 enemies 배열에서 제거됐으므로 위 filter에서 처리 불가
+        // → 별도 배열로 관리하거나 처치 이벤트 방식
+        // 현재 구현: takeDamage에서 파티클/보상 직접 처리 불가 → 아래 방식으로 처리
+
+        // 파티클 생성 (처치된 적)
+        // ※ enemies 배열 정리 전에 처치 확인 필요 → 구조 변경
+
+        // 웨이브 완료 체크
+        if (_state.phase === 'wave' && _state.enemies.length === 0) {
+            _waveComplete();
+        }
+
+        // 게임 오버
+        if (_state.lives <= 0) {
+            _gameOver();
+            return;
+        }
+
+        UI.updateHUD(_state);
+        UI.updateTowerCardAffordability(_state.gold);
+    }
+
+    function _spawnEnemy(type) {
+        const enemy = new Enemy(type, _state.wave, Pathfinder.getPath());
+        _state.enemies.push(enemy);
+        // 처치 이벤트 래핑
+        const origTakeDamage = enemy.takeDamage.bind(enemy);
+        enemy.takeDamage = function (amount) {
+            origTakeDamage(amount);
+            if (this.isDead && !this.isReached) {
+                // 보상
+                _state.gold += this.reward;
+                _state.score += this.reward * 10;
+                _state.totalKills++;
+                UI.pulseHUD('hud-gold');
+
+                // 파티클
+                for (let i = 0; i < 8; i++) {
+                    _state.particles.push(new Particle(this.x, this.y, this.def.color));
+                }
+            }
+        };
+    }
+
+    function _waveComplete() {
+        _state.phase = 'idle';
+        const bonus = CONFIG.WAVE_GOLD_BONUS + _state.wave * 10;
+        _state.gold += bonus;
+        _state.score += _state.wave * 500;
+
+        UI.toast(`🌸 웨이브 ${_state.wave} 클리어! +✨${bonus} 보너스`, 'success');
+
+        if (_state.wave >= CONFIG.TOTAL_WAVES) {
+            setTimeout(() => _gameClear(), 1000);
+        } else {
+            UI.setWaveBtn(true, `웨이브 ${_state.wave + 1} 시작`);
+            UI.showWaveAnnounce(`🌸 웨이브 ${_state.wave} 클리어!`);
+        }
+    }
+
+    /* ======== 렌더링 ======== */
+    function _render() {
+        const ctx = Renderer.getContext();
+        Renderer.clear();
+
+        // 맵
+        Renderer.drawMap(CONFIG.MAP_GRID, Pathfinder.getPath());
+
+        // 배치 미리보기
+        if (_hoverCell && UI.getSelectedTowerDefId()) {
+            const canPlace = _canPlace(_hoverCell.col, _hoverCell.row);
+            Renderer.drawPlacementPreview(_hoverCell.col, _hoverCell.row, canPlace);
+        }
+
+        // 타워 사거리 미리보기 (선택된 타워)
+        const selectedT = UI.getSelectedTower();
+        _state.towers.forEach(t => {
+            t.drawRange(ctx, t === selectedT);
+            t.draw(ctx, t === selectedT);
+        });
+
+        // 적
+        _state.enemies.forEach(e => e.draw(ctx));
+
+        // 투사체
+        _state.projectiles.forEach(p => p.draw(ctx));
+
+        // 파티클
+        _state.particles.forEach(p => p.draw(ctx));
+
+        // 일시정지 오버레이
+        if (_state.paused) {
+            ctx.fillStyle = 'rgba(0,0,0,0.5)';
+            ctx.fillRect(0, 0, Renderer.getCanvas().width, Renderer.getCanvas().height);
+            ctx.fillStyle = '#fff';
+            ctx.font = 'bold 48px sans-serif';
+            ctx.textAlign = 'center';
+            ctx.textBaseline = 'middle';
+            ctx.fillText('⏸ 일시정지', Renderer.getCanvas().width / 2, Renderer.getCanvas().height / 2);
+        }
+    }
+
+    /* ======== 타워 배치 ======== */
+    let _hoverCell = null;
+
+    function _registerInputs(canvas, cellSize) {
+        // 이전 이벤트 제거
+        const newCanvas = canvas;
+
+        newCanvas.addEventListener('mousemove', e => {
+            const rect = newCanvas.getBoundingClientRect();
+            const scaleX = CONFIG.MAP_GRID[0].length * cellSize / rect.width;
+            const scaleY = CONFIG.MAP_GRID.length * cellSize / rect.height;
+            const mx = (e.clientX - rect.left) * scaleX;
+            const my = (e.clientY - rect.top) * scaleY;
+            _hoverCell = {
+                col: Math.floor(mx / cellSize),
+                row: Math.floor(my / cellSize),
+            };
+        });
+
+        newCanvas.addEventListener('mouseleave', () => { _hoverCell = null; });
+
+        newCanvas.addEventListener('click', e => {
+            if (!_state) return;
+            const rect = newCanvas.getBoundingClientRect();
+            const scaleX = CONFIG.MAP_GRID[0].length * cellSize / rect.width;
+            const scaleY = CONFIG.MAP_GRID.length * cellSize / rect.height;
+            const mx = (e.clientX - rect.left) * scaleX;
+            const my = (e.clientY - rect.top) * scaleY;
+            const col = Math.floor(mx / cellSize);
+            const row = Math.floor(my / cellSize);
+
+            // 기존 타워 클릭 체크
+            const existing = _state.towers.find(t => t.col === col && t.row === row);
+            if (existing) {
+                UI.showUpgradePanel(existing, _state.gold);
+                return;
+            }
+
+            // 배치 모드
+            const defId = UI.getSelectedTowerDefId();
+            if (!defId) {
+                UI.closeUpgrade();
+                return;
+            }
+
+            if (!_canPlace(col, row)) {
+                UI.toast('여기에는 배치할 수 없습니다!', 'error');
+                return;
+            }
+
+            const def = TOWER_DEFS[defId];
+            if (_state.gold < def.cost) {
+                UI.toast('마력이 부족합니다!', 'error');
+                return;
+            }
+
+            // 배치
+            _state.gold -= def.cost;
+            const tower = new Tower(col, row, defId, cellSize);
+            _state.towers.push(tower);
+            UI.toast(`${def.emoji} ${def.name} 배치 완료!`, 'success');
+            UI.pulseHUD('hud-gold');
+        });
+    }
+
+    function _canPlace(col, row) {
+        if (!_state) return false;
+        if (row < 0 || row >= CONFIG.MAP_GRID.length) return false;
+        if (col < 0 || col >= CONFIG.MAP_GRID[0].length) return false;
+        if (CONFIG.MAP_GRID[row][col] !== 0) return false; // 길 위
+        if (Pathfinder.isOnPath(col, row)) return false;
+        if (_state.towers.some(t => t.col === col && t.row === row)) return false;
+        return true;
+    }
+
+    /* ======== 타워 강화/매각 ======== */
+    function upgradeTower() {
+        const tower = UI.getSelectedTower();
+        if (!tower || !_state) return;
+        const cost = tower.upgradeCost;
+        if (!cost || _state.gold < cost) {
+            UI.toast('마력이 부족합니다!', 'error');
+            return;
+        }
+        _state.gold -= cost;
+        tower.upgrade();
+        UI.toast(`⬆️ ${tower.def.name} Lv.${tower.level} 강화!`, 'success');
+        UI.showUpgradePanel(tower, _state.gold);
+    }
+
+    function sellTower() {
+        const tower = UI.getSelectedTower();
+        if (!tower || !_state) return;
+        const val = tower.sellValue;
+        _state.gold += val;
+        _state.towers = _state.towers.filter(t => t !== tower);
+        UI.closeUpgrade();
+        UI.toast(`💰 ${tower.def.name} 매각 +✨${val}`, 'info');
+    }
+
+    /* ======== 컨트롤 ======== */
+    function togglePause() {
+        if (!_state) return;
+        _state.paused = !_state.paused;
+        document.getElementById('btn-pause').textContent = _state.paused ? '▶' : '⏸';
+    }
+
+    function toggleSpeed() {
+        if (!_state) return;
+        _state.speed = _state.speed === 1 ? 2 : _state.speed === 2 ? 3 : 1;
+        UI.updateHUD(_state);
+    }
+
+    /* ======== 게임 종료 ======== */
+    function _gameOver() {
+        stopGame();
+        UI.saveRecord(_state);
+        setTimeout(() => UI.showGameOver(_state), 500);
+    }
+
+    function _gameClear() {
+        stopGame();
+        UI.saveRecord(_state);
+        UI.showGameClear(_state);
+    }
+
+    /* ======== 벚꽃 파티클 ======== */
+    function _initSakura() {
+        const container = document.getElementById('sakura-container');
+        container.innerHTML = '';
+        for (let i = 0; i < 25; i++) {
+            const petal = document.createElement('div');
+            petal.className = 'sakura-petal';
+            petal.style.left = `${Math.random() * 100}%`;
+            petal.style.animationDuration = `${Math.random() * 6 + 5}s`;
+            petal.style.animationDelay = `${Math.random() * 8}s`;
+            petal.style.transform = `scale(${Math.random() * 0.7 + 0.5})`;
+            container.appendChild(petal);
+        }
+    }
+
+    return {
+        startGame, stopGame, startWave,
+        upgradeTower, sellTower,
+        togglePause, toggleSpeed,
+    };
+})();
+
+// 메인 메뉴 벚꽃 초기화
+window.addEventListener('DOMContentLoaded', () => {
+    const container = document.getElementById('sakura-container');
+    for (let i = 0; i < 30; i++) {
+        const petal = document.createElement('div');
+        petal.className = 'sakura-petal';
+        petal.style.left = `${Math.random() * 100}%`;
+        petal.style.animationDuration = `${Math.random() * 7 + 5}s`;
+        petal.style.animationDelay = `${Math.random() * 10}s`;
+        petal.style.width = `${Math.random() * 10 + 6}px`;
+        petal.style.height = `${Math.random() * 10 + 6}px`;
+        container.appendChild(petal);
+    }
+});

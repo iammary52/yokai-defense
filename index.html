@@ -1,0 +1,237 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>妖怪守護 - 요괴수호 | 일본풍 타워 디펜스</title>
+  <meta name="description" content="아름다운 일본 사쿠라 정원을 배경으로 펼쳐지는 요괴 타워 디펜스 게임. 미코, 사무라이, 닌자, 음양사를 배치하여 요괴의 침략을 막아라!" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Noto+Serif+JP:wght@400;700;900&family=M+PLUS+Rounded+1c:wght@400;700;800&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <!-- 배경 파티클 -->
+  <div id="sakura-container"></div>
+
+  <!-- 메인 메뉴 -->
+  <div id="main-menu" class="screen active">
+    <div class="menu-bg"></div>
+    <div class="menu-content">
+      <div class="title-logo">
+        <div class="title-jp">妖怪守護</div>
+        <div class="title-kr">요괴수호</div>
+        <div class="title-sub">YOKAI TOWER DEFENSE</div>
+      </div>
+      <div class="menu-buttons">
+        <button id="btn-start" class="menu-btn primary" onclick="Game.startGame()">
+          <span class="btn-icon">⚔️</span> 게임 시작
+        </button>
+        <button id="btn-howto" class="menu-btn secondary" onclick="UI.showHowTo()">
+          <span class="btn-icon">📜</span> 게임 방법
+        </button>
+        <button id="btn-records" class="menu-btn secondary" onclick="UI.showRecords()">
+          <span class="btn-icon">🏆</span> 기록
+        </button>
+      </div>
+      <div class="menu-decorations">
+        <div class="deco-left">⛩️</div>
+        <div class="deco-right">🌸</div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 게임 화면 -->
+  <div id="game-screen" class="screen">
+    <!-- 상단 HUD -->
+    <div id="game-hud">
+      <div class="hud-group">
+        <div class="hud-item" id="hud-lives">
+          <span class="hud-icon">🏯</span>
+          <span class="hud-label">성채</span>
+          <span class="hud-value" id="lives-val">20</span>
+        </div>
+        <div class="hud-item" id="hud-gold">
+          <span class="hud-icon">✨</span>
+          <span class="hud-label">마력</span>
+          <span class="hud-value" id="gold-val">200</span>
+        </div>
+        <div class="hud-item" id="hud-wave">
+          <span class="hud-icon">🌊</span>
+          <span class="hud-label">웨이브</span>
+          <span class="hud-value" id="wave-val">1 / 20</span>
+        </div>
+        <div class="hud-item" id="hud-score">
+          <span class="hud-icon">⭐</span>
+          <span class="hud-label">점수</span>
+          <span class="hud-value" id="score-val">0</span>
+        </div>
+      </div>
+      <div class="hud-controls">
+        <button id="btn-speed" class="ctrl-btn" onclick="Game.toggleSpeed()" title="배속">⚡ x<span id="speed-val">1</span></button>
+        <button id="btn-pause" class="ctrl-btn" onclick="Game.togglePause()" title="일시정지">⏸</button>
+        <button id="btn-menu-back" class="ctrl-btn danger" onclick="UI.confirmMenu()" title="메뉴로">🏠</button>
+      </div>
+    </div>
+
+    <!-- 게임 캔버스 영역 -->
+    <div id="game-area">
+      <canvas id="game-canvas"></canvas>
+
+      <!-- 웨이브 시작 버튼 -->
+      <div id="wave-btn-container">
+        <button id="btn-next-wave" class="wave-btn" onclick="Game.startWave()">
+          <span>다음 웨이브 시작!</span>
+          <span class="wave-bonus">+마력 보너스</span>
+        </button>
+      </div>
+
+      <!-- 속도/웨이브 알림 -->
+      <div id="wave-announce" class="wave-announce hidden"></div>
+    </div>
+
+    <!-- 하단 - 타워 패널 -->
+    <div id="tower-panel">
+      <div class="panel-title">⚔️ 수호자 배치</div>
+      <div id="tower-shop" class="tower-list">
+        <!-- JS로 생성됨 -->
+      </div>
+      <div id="upgrade-panel" class="upgrade-panel hidden">
+        <div class="upgrade-header">
+          <div id="upgrade-tower-name"></div>
+          <button class="close-upgrade" onclick="UI.closeUpgrade()">✕</button>
+        </div>
+        <div class="upgrade-stats" id="upgrade-stats"></div>
+        <div class="upgrade-actions">
+          <button id="btn-upgrade" class="upgrade-btn" onclick="Game.upgradeTower()">
+            <span>강화</span><span id="upgrade-cost"></span>
+          </button>
+          <button id="btn-sell" class="sell-btn" onclick="Game.sellTower()">
+            <span>매각</span><span id="sell-val"></span>
+          </button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 게임 오버 화면 -->
+  <div id="game-over-screen" class="screen overlay-screen">
+    <div class="overlay-box">
+      <div class="overlay-icon">💀</div>
+      <h2 class="overlay-title">성채 함락</h2>
+      <p id="gameover-msg">요괴들이 성채를 점령했습니다...</p>
+      <div class="result-stats" id="go-stats"></div>
+      <div class="overlay-btns">
+        <button class="menu-btn primary" onclick="Game.startGame()">🔄 다시 도전</button>
+        <button class="menu-btn secondary" onclick="UI.goToMenu()">🏠 메인 메뉴</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 게임 클리어 화면 -->
+  <div id="game-clear-screen" class="screen overlay-screen">
+    <div class="overlay-box clear-box">
+      <div class="overlay-icon">🌸</div>
+      <h2 class="overlay-title">수호 성공!</h2>
+      <p>모든 요괴를 물리쳤습니다! 성채를 지켜냈어요!</p>
+      <div class="result-stats" id="clear-stats"></div>
+      <div class="overlay-btns">
+        <button class="menu-btn primary" onclick="Game.startGame()">🔄 다시 플레이</button>
+        <button class="menu-btn secondary" onclick="UI.goToMenu()">🏠 메인 메뉴</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 게임 방법 모달 -->
+  <div id="howto-modal" class="modal hidden">
+    <div class="modal-box">
+      <div class="modal-header">
+        <h2>📜 게임 방법</h2>
+        <button onclick="UI.closeModal('howto-modal')">✕</button>
+      </div>
+      <div class="modal-body">
+        <div class="howto-section">
+          <h3>🎯 목표</h3>
+          <p>길을 따라 오는 요괴들이 성채에 도달하기 전에 수호자를 배치하여 막아내세요!</p>
+        </div>
+        <div class="howto-section">
+          <h3>🗺️ 조작법</h3>
+          <ul>
+            <li>하단 패널에서 수호자를 선택합니다</li>
+            <li>게임 맵의 원하는 위치를 클릭하여 배치합니다</li>
+            <li>이미 배치된 수호자를 클릭하면 강화/매각이 가능합니다</li>
+            <li>길 위나 다른 수호자 위에는 배치할 수 없습니다</li>
+          </ul>
+        </div>
+        <div class="howto-section">
+          <h3>💡 수호자 소개</h3>
+          <div class="char-guide">
+            <div class="char-item miko-color">
+              <div class="char-icon">⛩️</div>
+              <div>
+                <strong>미코</strong> - 성역 무녀<br/>
+                <small>균형잡힌 공격력과 사정거리. 첫 배치로 최적!</small>
+              </div>
+            </div>
+            <div class="char-item samurai-color">
+              <div class="char-icon">⚔️</div>
+              <div>
+                <strong>사무라이</strong> - 무사<br/>
+                <small>높은 공격력, 짧은 사정거리. 밀집 지역에 효과적!</small>
+              </div>
+            </div>
+            <div class="char-item ninja-color">
+              <div class="char-icon">🌟</div>
+              <div>
+                <strong>닌자</strong> - 그림자 인법자<br/>
+                <small>빠른 공격 속도, 다중 표적 공격!</small>
+              </div>
+            </div>
+            <div class="char-item onmyo-color">
+              <div class="char-icon">🔮</div>
+              <div>
+                <strong>음양사</strong> - 결계 술사<br/>
+                <small>광역 마법 공격, 느리게 만드는 효과!</small>
+              </div>
+            </div>
+          </div>
+        </div>
+        <div class="howto-section">
+          <h3>👹 요괴 종류</h3>
+          <div class="enemy-guide">
+            <div>🔴 <strong>코오니</strong> - 자잘한 소형 요괴. 빠르지만 체력이 낮음</div>
+            <div>🟠 <strong>오니</strong> - 일반 요괴. 균형잡힌 스탯</div>
+            <div>🟣 <strong>오오오니</strong> - 대형 요괴. 느리지만 체력이 매우 높음</div>
+            <div>🟡 <strong>보스 오니</strong> - 웨이브 보스. 압도적인 체력과 갑옷!</div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 기록 모달 -->
+  <div id="records-modal" class="modal hidden">
+    <div class="modal-box">
+      <div class="modal-header">
+        <h2>🏆 기록</h2>
+        <button onclick="UI.closeModal('records-modal')">✕</button>
+      </div>
+      <div class="modal-body" id="records-body">
+        <!-- JS로 채워짐 -->
+      </div>
+    </div>
+  </div>
+
+  <!-- 토스트 알림 -->
+  <div id="toast-container"></div>
+
+  <script src="js/config.js"></script>
+  <script src="js/pathfinder.js"></script>
+  <script src="js/towers.js"></script>
+  <script src="js/enemies.js"></script>
+  <script src="js/projectiles.js"></script>
+  <script src="js/renderer.js"></script>
+  <script src="js/ui.js"></script>
+  <script src="js/game.js"></script>
+</body>
+</html>
