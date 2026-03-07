@@ -2,7 +2,7 @@
 <html lang="ko">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
   <title>妖怪守護 - 요괴수호 | 일본풍 타워 디펜스</title>
   <meta name="description" content="아름다운 일본 사쿠라 정원을 배경으로 펼쳐지는 요괴 타워 디펜스 게임. 미코, 사무라이, 닌자, 음양사를 배치하여 요괴의 침략을 막아라!" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
@@ -224,6 +224,17 @@
 
   <!-- 토스트 알림 -->
   <div id="toast-container"></div>
+
+  <!-- 확인 다이얼로그 (모바일용 커스텀) -->
+  <div id="confirm-modal" class="modal hidden">
+    <div class="confirm-box">
+      <p id="confirm-message"></p>
+      <div class="confirm-btns">
+        <button class="menu-btn secondary" onclick="UI.resolveConfirm(false)">취소</button>
+        <button class="menu-btn primary" onclick="UI.resolveConfirm(true)">확인</button>
+      </div>
+    </div>
+  </div>
 
   <script src="js/config.js"></script>
   <script src="js/pathfinder.js"></script>
