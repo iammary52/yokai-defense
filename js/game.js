@@ -14,18 +14,27 @@ const Game = (() => {
         // 기존 루프 정지
         if (_rafId) cancelAnimationFrame(_rafId);
 
-        // 캔버스 크기를 게임 영역에 맞게 동적으로 설정
+        // 화면을 먼저 표시해야 game-area의 실제 치수를 구할 수 있음
+        UI.showScreen('game-screen');
+
+        // 레이아웃이 계산된 후 초기화 (requestAnimationFrame으로 1프레임 대기)
+        requestAnimationFrame(_initGame);
+    }
+
+    function _initGame() {
         const area = document.getElementById('game-area');
         const canvas = document.getElementById('game-canvas');
         const cols = CONFIG.MAP_GRID[0].length;
         const rows = CONFIG.MAP_GRID.length;
 
-        // 게임 영역 크기에 맞춰 셀 크기 결정
+        // 실제 game-area 치수로 셀 크기 결정 (모바일 포함)
         const areaW = area.clientWidth || window.innerWidth;
-        const areaH = area.clientHeight || (window.innerHeight - 60 - 160);
+        const areaH = area.clientHeight || (window.innerHeight - (window.innerWidth <= 640 ? 190 : 220));
         const cellByW = Math.floor(areaW / cols);
         const cellByH = Math.floor(areaH / rows);
-        const cellSize = Math.max(50, Math.min(cellByW, cellByH, 80));
+        // 모바일에서 더 작은 최소 셀 크기 허용
+        const minCell = window.innerWidth <= 640 ? 22 : 45;
+        const cellSize = Math.max(minCell, Math.min(cellByW, cellByH, 80));
 
         const W = cols * cellSize;
         const H = rows * cellSize;
@@ -62,13 +71,12 @@ const Game = (() => {
             cols, rows,
         };
 
-        UI.showScreen('game-screen');
         UI.buildTowerShop();
         UI.updateHUD(_state);
         UI.setWaveBtn(true, '첫 웨이브 시작!');
         UI.updateTowerCardAffordability(_state.gold);
 
-        // 입력 이벤트 등록
+        // 입력 이벤트 등록 (마우스 + 터치)
         _registerInputs(canvas, cellSize);
 
         // 벚꽃 파티클
@@ -286,34 +294,19 @@ const Game = (() => {
     let _hoverCell = null;
 
     function _registerInputs(canvas, cellSize) {
-        // 이전 이벤트 제거
-        const newCanvas = canvas;
+        // 화면 좌표 → 셀 좌표 변환 (CSS 스케일링 자동 보정)
+        function clientToCell(clientX, clientY) {
+            const rect = canvas.getBoundingClientRect();
+            const col = Math.floor((clientX - rect.left) / rect.width * CONFIG.MAP_GRID[0].length);
+            const row = Math.floor((clientY - rect.top) / rect.height * CONFIG.MAP_GRID.length);
+            return { col, row };
+        }
 
-        newCanvas.addEventListener('mousemove', e => {
-            const rect = newCanvas.getBoundingClientRect();
-            const scaleX = CONFIG.MAP_GRID[0].length * cellSize / rect.width;
-            const scaleY = CONFIG.MAP_GRID.length * cellSize / rect.height;
-            const mx = (e.clientX - rect.left) * scaleX;
-            const my = (e.clientY - rect.top) * scaleY;
-            _hoverCell = {
-                col: Math.floor(mx / cellSize),
-                row: Math.floor(my / cellSize),
-            };
-        });
-
-        newCanvas.addEventListener('mouseleave', () => { _hoverCell = null; });
-
-        newCanvas.addEventListener('click', e => {
+        // 셀 클릭/탭 공통 처리 (마우스 & 터치 통합)
+        function handleTap(col, row) {
             if (!_state) return;
-            const rect = newCanvas.getBoundingClientRect();
-            const scaleX = CONFIG.MAP_GRID[0].length * cellSize / rect.width;
-            const scaleY = CONFIG.MAP_GRID.length * cellSize / rect.height;
-            const mx = (e.clientX - rect.left) * scaleX;
-            const my = (e.clientY - rect.top) * scaleY;
-            const col = Math.floor(mx / cellSize);
-            const row = Math.floor(my / cellSize);
 
-            // 기존 타워 클릭 체크
+            // 기존 타워 선택
             const existing = _state.towers.find(t => t.col === col && t.row === row);
             if (existing) {
                 UI.showUpgradePanel(existing, _state.gold);
@@ -338,13 +331,41 @@ const Game = (() => {
                 return;
             }
 
-            // 배치
             _state.gold -= def.cost;
             const tower = new Tower(col, row, defId, cellSize);
             _state.towers.push(tower);
             UI.toast(`${def.emoji} ${def.name} 배치 완료!`, 'success');
             UI.pulseHUD('hud-gold');
+        }
+
+        // 마우스 이벤트
+        canvas.addEventListener('mousemove', e => {
+            _hoverCell = clientToCell(e.clientX, e.clientY);
         });
+
+        canvas.addEventListener('mouseleave', () => { _hoverCell = null; });
+
+        canvas.addEventListener('click', e => {
+            const { col, row } = clientToCell(e.clientX, e.clientY);
+            handleTap(col, row);
+        });
+
+        // 터치 이벤트 (모바일 지원)
+        canvas.addEventListener('touchmove', e => {
+            e.preventDefault(); // 스크롤 방지
+            const t = e.touches[0];
+            _hoverCell = clientToCell(t.clientX, t.clientY);
+        }, { passive: false });
+
+        canvas.addEventListener('touchend', e => {
+            e.preventDefault();
+            const t = e.changedTouches[0];
+            const { col, row } = clientToCell(t.clientX, t.clientY);
+            _hoverCell = null;
+            handleTap(col, row);
+        }, { passive: false });
+
+        canvas.addEventListener('touchcancel', () => { _hoverCell = null; });
     }
 
     function _canPlace(col, row) {

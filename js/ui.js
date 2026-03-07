@@ -6,6 +6,7 @@
 const UI = (() => {
     let _selectedTowerId = null;  // 선택된 타워 카드 ID
     let _selectedTower = null;  // 클릭된 배치된 타워 객체
+    let _confirmCallback = null; // 커스텀 확인 다이얼로그 콜백
 
     /* ---- 화면 전환 ---- */
     function showScreen(id) {
@@ -21,9 +22,26 @@ const UI = (() => {
     }
 
     function confirmMenu() {
-        if (confirm('메인 메뉴로 돌아가시겠어요? 현재 진행상황은 저장되지 않습니다.')) {
-            Game.stopGame();
-            goToMenu();
+        _showConfirm('메인 메뉴로 돌아가시겠어요?\n현재 진행상황은 저장되지 않습니다.', ok => {
+            if (ok) {
+                Game.stopGame();
+                goToMenu();
+            }
+        });
+    }
+
+    function _showConfirm(message, callback) {
+        _confirmCallback = callback;
+        document.getElementById('confirm-message').textContent = message;
+        document.getElementById('confirm-modal').classList.remove('hidden');
+    }
+
+    function resolveConfirm(result) {
+        document.getElementById('confirm-modal').classList.add('hidden');
+        if (_confirmCallback) {
+            const cb = _confirmCallback;
+            _confirmCallback = null;
+            cb(result);
         }
     }
 
@@ -240,7 +258,7 @@ const UI = (() => {
     }
 
     return {
-        showScreen, goToMenu, confirmMenu,
+        showScreen, goToMenu, confirmMenu, resolveConfirm,
         updateHUD, pulseHUD,
         buildTowerShop, selectTowerCard, deselectTowerCard,
         getSelectedTowerDefId, updateTowerCardAffordability,
