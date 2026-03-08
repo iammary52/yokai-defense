@@ -334,6 +334,15 @@ body {
   border-color: var(--color-primary);
 }
 
+.ctrl-btn.sound-active {
+  border-color: rgba(255, 215, 0, 0.45);
+  color: #ffd700;
+}
+
+.ctrl-btn:not(.sound-active) {
+  opacity: 0.45;
+}
+
 /* 게임 캔버스 영역 */
 #game-area {
   flex: 1;
