@@ -22,6 +22,7 @@ const Game = (() => {
     }
 
     function _initGame() {
+        SoundSystem.init();
         const area = document.getElementById('game-area');
         const canvas = document.getElementById('game-canvas');
         const cols = CONFIG.MAP_GRID[0].length;
@@ -96,7 +97,10 @@ const Game = (() => {
         if (!_state || _state.phase !== 'idle') return;
         if (_state.wave >= CONFIG.TOTAL_WAVES) return;
 
+        SoundSystem.resume();
         _state.wave++;
+        if (_state.wave === 1) SoundSystem.startMusic();
+        SoundSystem.playWaveStart();
         const waveDef = WAVES[_state.wave - 1];
 
         // 스폰 큐 빌드
@@ -162,6 +166,7 @@ const Game = (() => {
             if (e.isReached) {
                 _state.lives = Math.max(0, _state.lives - 1);
                 UI.pulseHUD('hud-lives');
+                SoundSystem.playAlert();
             }
         });
 
@@ -223,6 +228,7 @@ const Game = (() => {
                 _state.score += this.reward * 10;
                 _state.totalKills++;
                 UI.pulseHUD('hud-gold');
+                SoundSystem.playEnemyDeath();
 
                 // 파티클
                 for (let i = 0; i < 8; i++) {
@@ -237,7 +243,7 @@ const Game = (() => {
         const bonus = CONFIG.WAVE_GOLD_BONUS + _state.wave * 10;
         _state.gold += bonus;
         _state.score += _state.wave * 500;
-
+        SoundSystem.playWaveClear();
         UI.toast(`🌸 웨이브 ${_state.wave} 클리어! +✨${bonus} 보너스`, 'success');
 
         if (_state.wave >= CONFIG.TOTAL_WAVES) {
@@ -334,6 +340,8 @@ const Game = (() => {
             _state.gold -= def.cost;
             const tower = new Tower(col, row, defId, cellSize);
             _state.towers.push(tower);
+            SoundSystem.resume();
+            SoundSystem.playBuild();
             UI.toast(`${def.emoji} ${def.name} 배치 완료!`, 'success');
             UI.pulseHUD('hud-gold');
         }
@@ -389,6 +397,7 @@ const Game = (() => {
         }
         _state.gold -= cost;
         tower.upgrade();
+        SoundSystem.playUpgrade();
         UI.toast(`⬆️ ${tower.def.name} Lv.${tower.level} 강화!`, 'success');
         UI.showUpgradePanel(tower, _state.gold);
     }
@@ -399,6 +408,7 @@ const Game = (() => {
         const val = tower.sellValue;
         _state.gold += val;
         _state.towers = _state.towers.filter(t => t !== tower);
+        SoundSystem.playSell();
         UI.closeUpgrade();
         UI.toast(`💰 ${tower.def.name} 매각 +✨${val}`, 'info');
     }
@@ -419,12 +429,16 @@ const Game = (() => {
     /* ======== 게임 종료 ======== */
     function _gameOver() {
         stopGame();
+        SoundSystem.stopMusic();
+        SoundSystem.playGameOver();
         UI.saveRecord(_state);
         setTimeout(() => UI.showGameOver(_state), 500);
     }
 
     function _gameClear() {
         stopGame();
+        SoundSystem.stopMusic();
+        SoundSystem.playGameClear();
         UI.saveRecord(_state);
         UI.showGameClear(_state);
     }
@@ -444,10 +458,29 @@ const Game = (() => {
         }
     }
 
+    function toggleBgm() {
+        const on = SoundSystem.toggleMusic();
+        const btn = document.getElementById('btn-bgm');
+        if (btn) {
+            btn.textContent = on ? '♪' : '♪✕';
+            btn.classList.toggle('sound-active', on);
+        }
+    }
+
+    function toggleSfx() {
+        const on = SoundSystem.toggleSfx();
+        const btn = document.getElementById('btn-sfx');
+        if (btn) {
+            btn.textContent = on ? '🔔' : '🔕';
+            btn.classList.toggle('sound-active', on);
+        }
+    }
+
     return {
         startGame, stopGame, startWave,
         upgradeTower, sellTower,
         togglePause, toggleSpeed,
+        toggleBgm, toggleSfx,
     };
 })();
 

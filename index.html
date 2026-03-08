@@ -70,6 +70,8 @@
       <div class="hud-controls">
         <button id="btn-speed" class="ctrl-btn" onclick="Game.toggleSpeed()" title="배속">⚡ x<span id="speed-val">1</span></button>
         <button id="btn-pause" class="ctrl-btn" onclick="Game.togglePause()" title="일시정지">⏸</button>
+        <button id="btn-bgm" class="ctrl-btn sound-active" onclick="Game.toggleBgm()" title="배경음악">♪</button>
+        <button id="btn-sfx" class="ctrl-btn sound-active" onclick="Game.toggleSfx()" title="효과음">🔔</button>
         <button id="btn-menu-back" class="ctrl-btn danger" onclick="UI.confirmMenu()" title="메뉴로">🏠</button>
       </div>
     </div>
@@ -242,6 +244,7 @@
   <script src="js/enemies.js"></script>
   <script src="js/projectiles.js"></script>
   <script src="js/renderer.js"></script>
+  <script src="js/sound.js"></script>
   <script src="js/ui.js"></script>
   <script src="js/game.js"></script>
 </body>

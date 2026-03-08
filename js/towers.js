@@ -81,6 +81,17 @@ class Tower {
             );
         }
         this._fireCooldown = 1 / this.fireRate;
+
+        // 발사 효과음
+        if (typeof SoundSystem !== 'undefined') {
+            switch (this.defId) {
+                case 'miko':     SoundSystem.playMikoShoot(); break;
+                case 'samurai':  SoundSystem.playSamuraiShoot(); break;
+                case 'ninja':    SoundSystem.playNinjaShoot(); break;
+                case 'onmyoji':  SoundSystem.playOnmyojiShoot(); break;
+            }
+        }
+
         return projectiles;
     }
 
