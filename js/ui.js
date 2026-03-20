@@ -138,6 +138,7 @@ const UI = (() => {
       <div class="stat-row"><span class="stat-label">감속</span><span class="stat-value">${stats.slow ? Math.round(stats.slow * 100) + '%' : '-'}</span></div>
       ${stats.aoe ? `<div class="stat-row"><span class="stat-label">광역</span><span class="stat-value">${stats.aoe}px</span></div>` : ''}
       ${stats.multiShot > 1 ? `<div class="stat-row"><span class="stat-label">다중샷</span><span class="stat-value">${stats.multiShot}발</span></div>` : ''}
+      ${stats.buff ? `<div class="stat-row"><span class="stat-label">버프</span><span class="stat-value">+${Math.round(stats.buff * 100)}%</span></div>` : ''}
     `;
 
         const cost = tower.upgradeCost;

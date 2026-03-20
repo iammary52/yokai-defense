@@ -876,6 +876,11 @@ body {
   --tower-color: #3498db;
 }
 
+.kitsune-color {
+  border-color: #e056a0;
+  --tower-color: #e056a0;
+}
+
 .char-icon {
   font-size: 1.5rem;
 }

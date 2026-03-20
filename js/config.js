@@ -14,7 +14,20 @@ const CONFIG = {
   TOTAL_WAVES: 20,
 
   WAVE_GOLD_BONUS: 250,  // 웨이브 완료 시 마력 보너스
-  KILL_GOLD: { small: 8, normal: 15, large: 25, boss: 80 },
+  KILL_GOLD: { small: 8, normal: 15, large: 25, boss: 80, tengu: 12 },
+
+  // 크리티컬 히트 확률 (기본 10%)
+  CRIT_CHANCE: 0.10,
+  CRIT_MULTIPLIER: 2.0,
+
+  // 파워업 드롭 확률
+  POWERUP_DROP_CHANCE: 0.08, // 8%
+  POWERUP_TYPES: ['gold', 'heal', 'damage_boost'],
+  POWERUP_VALUES: {
+    gold: 50,        // 추가 골드
+    heal: 2,         // 체력 회복
+    damage_boost: 5, // 5초간 데미지 2배
+  },
 
   // 격자 맵 정의 (1=길, 0=배치 가능, 2=시작, 3=끝)
   MAP_GRID: [
@@ -117,6 +130,27 @@ const TOWER_DEFS = {
     projColor: '#3498db',
     projSize: 12,
   },
+  kitsune: {
+    id: 'kitsune',
+    name: '키츠네',
+    nameFull: '신비의 여우',
+    emoji: '🦊',
+    image: 'assets/kitsune.png',
+    color: '#e056a0',
+    cost: 180,
+    description: '주변 타워 강화 + 독 공격',
+    maxLevel: 5,
+    stats: [
+      { damage: 22,  range: 140, fireRate: 0.8, slow: 0.15, aoe: 0,  buff: 0.10 },
+      { damage: 35,  range: 155, fireRate: 0.9, slow: 0.2,  aoe: 0,  buff: 0.15 },
+      { damage: 50,  range: 165, fireRate: 1.0, slow: 0.25, aoe: 40, buff: 0.20 },
+      { damage: 72,  range: 180, fireRate: 1.1, slow: 0.3,  aoe: 55, buff: 0.25 },
+      { damage: 110, range: 200, fireRate: 1.2, slow: 0.35, aoe: 70, buff: 0.30 },
+    ],
+    upgradeCosts: [140, 220, 340, 520],
+    projColor: '#e056a0',
+    projSize: 8,
+  },
 };
 
 // ====== 적 정의 ======
@@ -134,6 +168,13 @@ const ENEMY_DEFS = {
     baseHP: 180, baseSpeed: 1.9, reward: 15,
     size: 18, type: 'normal',
     hpScale: 1.20,
+  },
+  tengu: {
+    id: 'tengu', name: '텐구', emoji: '🦅',
+    color: '#1abc9c', outlineColor: '#16a085',
+    baseHP: 90, baseSpeed: 3.5, reward: 12,
+    size: 16, type: 'tengu',
+    hpScale: 1.18,
   },
   large: {
     id: 'large', name: '오오오니', emoji: '🟣',
@@ -154,46 +195,45 @@ const ENEMY_DEFS = {
 // ====== 웨이브 구성 ======
 function buildWaves() {
   const W = [];
-  // 웨이브 1~20: 점차 어려워짐
   const compositions = [
     // wave 1
     [{ type:'small', count:8, interval:1.2 }],
     // wave 2
     [{ type:'small', count:12, interval:1.0 }, { type:'normal', count:3, interval:2.0 }],
-    // wave 3
-    [{ type:'normal', count:8, interval:1.5 }],
+    // wave 3 - 텐구 첫 등장
+    [{ type:'normal', count:6, interval:1.5 }, { type:'tengu', count:4, interval:1.0 }],
     // wave 4
     [{ type:'small', count:15, interval:0.8 }, { type:'normal', count:5, interval:1.8 }],
     // wave 5 - 첫 보스
     [{ type:'normal', count:6, interval:1.5 }, { type:'boss', count:1, interval:0 }],
-    // wave 6
-    [{ type:'small', count:20, interval:0.6 }, { type:'normal', count:6, interval:1.5 }],
+    // wave 6 - 텐구 러시
+    [{ type:'tengu', count:10, interval:0.7 }, { type:'normal', count:6, interval:1.5 }],
     // wave 7
     [{ type:'large', count:6, interval:2.0 }],
     // wave 8
-    [{ type:'small', count:18, interval:0.7 }, { type:'large', count:4, interval:2.5 }],
+    [{ type:'small', count:18, interval:0.7 }, { type:'tengu', count:6, interval:0.8 }, { type:'large', count:3, interval:2.5 }],
     // wave 9
     [{ type:'normal', count:12, interval:1.0 }, { type:'large', count:5, interval:2.0 }],
     // wave 10 - 보스
-    [{ type:'normal', count:8, interval:1.2 }, { type:'boss', count:2, interval:5.0 }],
+    [{ type:'normal', count:8, interval:1.2 }, { type:'tengu', count:5, interval:0.9 }, { type:'boss', count:2, interval:5.0 }],
     // wave 11
     [{ type:'small', count:25, interval:0.5 }, { type:'normal', count:10, interval:1.0 }],
     // wave 12
-    [{ type:'large', count:8, interval:2.0 }, { type:'normal', count:8, interval:1.2 }],
+    [{ type:'large', count:8, interval:2.0 }, { type:'tengu', count:8, interval:0.7 }],
     // wave 13
     [{ type:'small', count:30, interval:0.4 }, { type:'large', count:6, interval:2.0 }],
     // wave 14
-    [{ type:'normal', count:15, interval:0.8 }, { type:'large', count:8, interval:1.8 }],
+    [{ type:'normal', count:15, interval:0.8 }, { type:'tengu', count:10, interval:0.6 }, { type:'large', count:6, interval:1.8 }],
     // wave 15 - 보스
     [{ type:'normal', count:10, interval:1.0 }, { type:'boss', count:3, interval:4.0 }],
     // wave 16
-    [{ type:'small', count:35, interval:0.35 }, { type:'normal', count:12, interval:0.8 }],
+    [{ type:'small', count:35, interval:0.35 }, { type:'tengu', count:12, interval:0.5 }],
     // wave 17
     [{ type:'large', count:12, interval:1.5 }, { type:'normal', count:15, interval:0.8 }],
     // wave 18
     [{ type:'small', count:30, interval:0.4 }, { type:'large', count:10, interval:1.8 }, { type:'boss', count:1, interval:0 }],
     // wave 19
-    [{ type:'normal', count:20, interval:0.6 }, { type:'large', count:10, interval:1.5 }],
+    [{ type:'normal', count:20, interval:0.6 }, { type:'tengu', count:15, interval:0.4 }, { type:'large', count:8, interval:1.5 }],
     // wave 20 - 최종
     [{ type:'normal', count:15, interval:0.7 }, { type:'large', count:10, interval:1.5 }, { type:'boss', count:4, interval:3.0 }],
   ];

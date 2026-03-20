@@ -9,6 +9,10 @@ const Game = (() => {
     let _lastTime = 0;
     let _rafId = null;
 
+    // 특수 효과 시스템
+    let _screenShake = new ScreenShake();
+    let _comboDisplay = new ComboDisplay();
+
     /* ======== 게임 초기화 ======== */
     function startGame() {
         // 기존 루프 정지
@@ -33,7 +37,6 @@ const Game = (() => {
         const areaH = area.clientHeight || (window.innerHeight - (window.innerWidth <= 640 ? 190 : 220));
         const cellByW = Math.floor(areaW / cols);
         const cellByH = Math.floor(areaH / rows);
-        // 모바일에서 더 작은 최소 셀 크기 허용
         const minCell = window.innerWidth <= 640 ? 22 : 45;
         const cellSize = Math.max(minCell, Math.min(cellByW, cellByH, 80));
 
@@ -47,6 +50,10 @@ const Game = (() => {
 
         // 경로 계산
         Pathfinder.buildPath(CONFIG.MAP_GRID, cellSize);
+
+        // 특수 효과 초기화
+        _screenShake = new ScreenShake();
+        _comboDisplay = new ComboDisplay();
 
         // 상태 초기화
         _state = {
@@ -62,11 +69,17 @@ const Game = (() => {
             enemies: [],
             projectiles: [],
             particles: [],
+            floatingTexts: [],    // 플로팅 데미지 숫자
+            explosionRings: [],   // AOE 폭발 링
+            powerUps: [],         // 파워업 아이템
+            bossWarnings: [],     // 보스 경고 이펙트
+            damageBoostTimer: 0,  // 데미지 부스트 남은 시간
 
             // 웨이브 스폰 상태
             _spawnQueue: [],
             _spawnTimer: 0,
             _enemiesLeft: 0,
+            _bossWarningShown: false,
 
             cellSize,
             cols, rows,
@@ -102,6 +115,16 @@ const Game = (() => {
         if (_state.wave === 1) SoundSystem.startMusic();
         SoundSystem.playWaveStart();
         const waveDef = WAVES[_state.wave - 1];
+
+        // 보스 웨이브 경고
+        const hasBoss = waveDef.groups.some(g => g.type === 'boss');
+        _state._bossWarningShown = false;
+        if (hasBoss) {
+            const canvas = Renderer.getCanvas();
+            _state.bossWarnings.push(new BossWarning(canvas.width, canvas.height));
+            _screenShake.shake(4, 1.0);
+            SoundSystem.playBossWarning();
+        }
 
         // 스폰 큐 빌드
         _state._spawnQueue = [];
@@ -170,35 +193,82 @@ const Game = (() => {
             }
         });
 
-        // 죽은 적 제거 (보상 지급)
-        const before = _state.enemies.length;
+        // 죽은 적 제거
         _state.enemies = _state.enemies.filter(e => !e.isDead);
 
-        // 적 처치 보상 - 파괴된 적 추적을 위해 별도 처리
-        // (실제 처치는 Enemy.takeDamage에서 isDead set, 여기서 정리)
+        // 데미지 부스트 타이머
+        if (_state.damageBoostTimer > 0) {
+            _state.damageBoostTimer -= dt;
+            if (_state.damageBoostTimer <= 0) {
+                _state.towers.forEach(t => { t._damageBoost = 0; });
+                UI.toast('⚡ 데미지 부스트 종료!', 'info');
+            }
+        }
 
         // 타워 공격
         _state.towers.forEach(t => {
-            const projs = t.update(dt, _state.enemies);
+            const projs = t.update(dt, _state.enemies, _state.towers);
             _state.projectiles.push(...projs);
         });
 
         // 투사체 이동
-        _state.projectiles.forEach(p => p.update(dt, _state.enemies));
+        _state.projectiles.forEach(p => {
+            p.update(dt, _state.enemies);
+            // 적중 시 특수 효과 생성
+            if (p.isDone && p._hitResult) {
+                const hit = p._hitResult;
+                // AOE 폭발 링
+                if (hit.aoe > 0) {
+                    _state.explosionRings.push(new ExplosionRing(hit.x, hit.y, hit.aoe, p.color));
+                }
+                // 크리티컬 플래시
+                if (hit.isCritical) {
+                    _state.floatingTexts.push(new FloatingText(
+                        hit.x, hit.y, `크리티컬! ${p.damage}`, '#ff0', 18, true
+                    ));
+                    // 크리티컬 파티클
+                    for (let i = 0; i < 4; i++) {
+                        const spark = new Particle(hit.x, hit.y, '#ffd700', 'star');
+                        spark.vx = (Math.random() - 0.5) * 6;
+                        spark.vy = (Math.random() - 0.5) * 6 - 3;
+                        spark.size = Math.random() * 4 + 3;
+                        _state.particles.push(spark);
+                    }
+                } else {
+                    // 일반 데미지 숫자
+                    _state.floatingTexts.push(new FloatingText(
+                        hit.x, hit.y, `${p.damage}`, '#fff', 12, false
+                    ));
+                }
+            }
+        });
         _state.projectiles = _state.projectiles.filter(p => !p.isDone);
 
         // 파티클
         _state.particles.forEach(p => p.update(dt));
         _state.particles = _state.particles.filter(p => !p.isDone);
 
-        // 적 처치 보상 처리 (적 제거 전 체크)
-        // isDead이면서 isReached가 아닌 경우 = 처치
-        // 이미 enemies 배열에서 제거됐으므로 위 filter에서 처리 불가
-        // → 별도 배열로 관리하거나 처치 이벤트 방식
-        // 현재 구현: takeDamage에서 파티클/보상 직접 처리 불가 → 아래 방식으로 처리
+        // 플로팅 텍스트
+        _state.floatingTexts.forEach(ft => ft.update(dt));
+        _state.floatingTexts = _state.floatingTexts.filter(ft => !ft.isDone);
 
-        // 파티클 생성 (처치된 적)
-        // ※ enemies 배열 정리 전에 처치 확인 필요 → 구조 변경
+        // 폭발 링
+        _state.explosionRings.forEach(r => r.update(dt));
+        _state.explosionRings = _state.explosionRings.filter(r => !r.isDone);
+
+        // 파워업
+        _state.powerUps.forEach(pu => pu.update(dt));
+        _state.powerUps = _state.powerUps.filter(pu => !pu.isDone);
+
+        // 보스 경고
+        _state.bossWarnings.forEach(w => w.update(dt));
+        _state.bossWarnings = _state.bossWarnings.filter(w => !w.isDone);
+
+        // 콤보 디스플레이
+        _comboDisplay.update(dt);
+
+        // 화면 흔들림
+        _screenShake.update(dt);
 
         // 웨이브 완료 체크
         if (_state.phase === 'wave' && _state.enemies.length === 0) {
@@ -221,18 +291,66 @@ const Game = (() => {
         // 처치 이벤트 래핑
         const origTakeDamage = enemy.takeDamage.bind(enemy);
         enemy.takeDamage = function (amount) {
+            const wasDead = this.isDead;
             origTakeDamage(amount);
-            if (this.isDead && !this.isReached) {
+            if (this.isDead && !wasDead && !this.isReached) {
+                // 콤보 보너스
+                const comboCount = _comboDisplay.addKill(this.x, this.y);
+                const comboMultiplier = _comboDisplay.getBonusMultiplier();
+
                 // 보상
-                _state.gold += this.reward;
-                _state.score += this.reward * 10;
+                const goldReward = Math.round(this.reward * comboMultiplier);
+                _state.gold += goldReward;
+                _state.score += Math.round(this.reward * 10 * comboMultiplier);
                 _state.totalKills++;
                 UI.pulseHUD('hud-gold');
                 SoundSystem.playEnemyDeath();
 
-                // 파티클
-                for (let i = 0; i < 8; i++) {
-                    _state.particles.push(new Particle(this.x, this.y, this.def.color));
+                // 골드 획득 텍스트
+                const goldColor = comboMultiplier > 1 ? '#ffaa00' : '#ffd700';
+                _state.floatingTexts.push(new FloatingText(
+                    this.x, this.y - 15, `+${goldReward}✨`, goldColor, 13, false
+                ));
+
+                // 콤보 텍스트 (5 이상)
+                if (comboCount >= 5 && comboCount % 5 === 0) {
+                    UI.toast(`🔥 ${comboCount} COMBO! +${Math.round((comboMultiplier - 1) * 100)}% 보너스!`, 'success');
+                }
+
+                // 보스 처치 시 화면 흔들림
+                if (this.defId === 'boss') {
+                    _screenShake.shake(12, 0.5);
+                    SoundSystem.playBossDefeat();
+                    // 보스 전용 파티클 폭발
+                    for (let i = 0; i < 20; i++) {
+                        const types = ['circle', 'star', 'ring', 'spark'];
+                        const p = new Particle(
+                            this.x, this.y,
+                            ['#ffd700', '#ff6600', '#ff0000', '#fff'][Math.floor(Math.random() * 4)],
+                            types[Math.floor(Math.random() * 4)]
+                        );
+                        p.vx = (Math.random() - 0.5) * 8;
+                        p.vy = (Math.random() - 0.5) * 8 - 3;
+                        p.size = Math.random() * 8 + 4;
+                        p.life = Math.random() * 0.8 + 0.5;
+                        p.maxLife = p.life;
+                        _state.particles.push(p);
+                    }
+                } else {
+                    // 일반 처치 파티클 (다양한 타입)
+                    for (let i = 0; i < 8; i++) {
+                        const types = ['circle', 'star', 'spark'];
+                        _state.particles.push(new Particle(
+                            this.x, this.y, this.def.color,
+                            types[Math.floor(Math.random() * types.length)]
+                        ));
+                    }
+                }
+
+                // 파워업 드롭 (확률)
+                if (Math.random() < CONFIG.POWERUP_DROP_CHANCE) {
+                    const type = CONFIG.POWERUP_TYPES[Math.floor(Math.random() * CONFIG.POWERUP_TYPES.length)];
+                    _state.powerUps.push(new PowerUp(this.x, this.y, type));
                 }
             }
         };
@@ -257,6 +375,14 @@ const Game = (() => {
     /* ======== 렌더링 ======== */
     function _render() {
         const ctx = Renderer.getContext();
+        const canvas = Renderer.getCanvas();
+
+        // 화면 흔들림 적용
+        ctx.save();
+        if (_screenShake.isActive) {
+            ctx.translate(_screenShake.offsetX, _screenShake.offsetY);
+        }
+
         Renderer.clear();
 
         // 맵
@@ -275,25 +401,56 @@ const Game = (() => {
             t.draw(ctx, t === selectedT);
         });
 
+        // 파워업 아이템
+        _state.powerUps.forEach(pu => pu.draw(ctx));
+
         // 적
         _state.enemies.forEach(e => e.draw(ctx));
 
         // 투사체
         _state.projectiles.forEach(p => p.draw(ctx));
 
+        // 폭발 링
+        _state.explosionRings.forEach(r => r.draw(ctx));
+
         // 파티클
         _state.particles.forEach(p => p.draw(ctx));
+
+        // 플로팅 텍스트
+        _state.floatingTexts.forEach(ft => ft.draw(ctx));
+
+        // 콤보 디스플레이
+        _comboDisplay.draw(ctx);
+
+        // 보스 경고
+        _state.bossWarnings.forEach(w => w.draw(ctx));
+
+        // 데미지 부스트 표시
+        if (_state.damageBoostTimer > 0) {
+            ctx.save();
+            ctx.globalAlpha = 0.4 + Math.sin(Date.now() * 0.008) * 0.2;
+            ctx.font = 'bold 14px sans-serif';
+            ctx.textAlign = 'left';
+            ctx.textBaseline = 'top';
+            ctx.fillStyle = '#ff4444';
+            ctx.shadowColor = '#ff0000';
+            ctx.shadowBlur = 10;
+            ctx.fillText(`⚡ 데미지 x2 (${Math.ceil(_state.damageBoostTimer)}s)`, 10, 10);
+            ctx.restore();
+        }
 
         // 일시정지 오버레이
         if (_state.paused) {
             ctx.fillStyle = 'rgba(0,0,0,0.5)';
-            ctx.fillRect(0, 0, Renderer.getCanvas().width, Renderer.getCanvas().height);
+            ctx.fillRect(0, 0, canvas.width, canvas.height);
             ctx.fillStyle = '#fff';
             ctx.font = 'bold 48px sans-serif';
             ctx.textAlign = 'center';
             ctx.textBaseline = 'middle';
-            ctx.fillText('⏸ 일시정지', Renderer.getCanvas().width / 2, Renderer.getCanvas().height / 2);
+            ctx.fillText('⏸ 일시정지', canvas.width / 2, canvas.height / 2);
         }
+
+        ctx.restore(); // 화면 흔들림 해제
     }
 
     /* ======== 타워 배치 ======== */
@@ -308,9 +465,25 @@ const Game = (() => {
             return { col, row };
         }
 
+        // 클릭 좌표를 캔버스 좌표로 변환
+        function clientToCanvas(clientX, clientY) {
+            const rect = canvas.getBoundingClientRect();
+            const x = (clientX - rect.left) / rect.width * canvas.width;
+            const y = (clientY - rect.top) / rect.height * canvas.height;
+            return { x, y };
+        }
+
         // 셀 클릭/탭 공통 처리 (마우스 & 터치 통합)
-        function handleTap(col, row) {
+        function handleTap(col, row, clientX, clientY) {
             if (!_state) return;
+
+            // 파워업 클릭 체크
+            const canvasPos = clientToCanvas(clientX, clientY);
+            const clickedPowerUp = _state.powerUps.find(pu => !pu.isDone && pu.isClickable(canvasPos.x, canvasPos.y));
+            if (clickedPowerUp) {
+                _collectPowerUp(clickedPowerUp);
+                return;
+            }
 
             // 기존 타워 선택
             const existing = _state.towers.find(t => t.col === col && t.row === row);
@@ -355,7 +528,7 @@ const Game = (() => {
 
         canvas.addEventListener('click', e => {
             const { col, row } = clientToCell(e.clientX, e.clientY);
-            handleTap(col, row);
+            handleTap(col, row, e.clientX, e.clientY);
         });
 
         // 터치 이벤트 (모바일 지원)
@@ -370,7 +543,7 @@ const Game = (() => {
             const t = e.changedTouches[0];
             const { col, row } = clientToCell(t.clientX, t.clientY);
             _hoverCell = null;
-            handleTap(col, row);
+            handleTap(col, row, t.clientX, t.clientY);
         }, { passive: false });
 
         canvas.addEventListener('touchcancel', () => { _hoverCell = null; });
@@ -384,6 +557,51 @@ const Game = (() => {
         if (Pathfinder.isOnPath(col, row)) return false;
         if (_state.towers.some(t => t.col === col && t.row === row)) return false;
         return true;
+    }
+
+    /* ======== 파워업 수집 ======== */
+    function _collectPowerUp(powerUp) {
+        powerUp.collect();
+        SoundSystem.playPowerUp();
+
+        switch (powerUp.type) {
+            case 'gold':
+                const goldAmount = CONFIG.POWERUP_VALUES.gold;
+                _state.gold += goldAmount;
+                _state.floatingTexts.push(new FloatingText(
+                    powerUp.x, powerUp.y, `+${goldAmount}💰`, '#ffd700', 16, true
+                ));
+                UI.toast(`💰 마력 +${goldAmount}!`, 'success');
+                break;
+            case 'heal':
+                const healAmount = CONFIG.POWERUP_VALUES.heal;
+                _state.lives = Math.min(_state.lives + healAmount, CONFIG.STARTING_LIVES);
+                _state.floatingTexts.push(new FloatingText(
+                    powerUp.x, powerUp.y, `+${healAmount}💖`, '#2ecc71', 16, true
+                ));
+                UI.toast(`💖 성채 체력 +${healAmount}!`, 'success');
+                break;
+            case 'damage_boost':
+                const duration = CONFIG.POWERUP_VALUES.damage_boost;
+                _state.damageBoostTimer = duration;
+                _state.towers.forEach(t => { t._damageBoost = 1.0; }); // 2배 데미지
+                _state.floatingTexts.push(new FloatingText(
+                    powerUp.x, powerUp.y, `⚡x2 DMG!`, '#ff4444', 16, true
+                ));
+                UI.toast(`⚡ ${duration}초간 데미지 2배!`, 'success');
+                break;
+        }
+
+        // 수집 이펙트
+        for (let i = 0; i < 10; i++) {
+            const p = new Particle(powerUp.x, powerUp.y, '#ffd700', 'star');
+            p.vx = (Math.random() - 0.5) * 6;
+            p.vy = (Math.random() - 0.5) * 6 - 2;
+            p.size = Math.random() * 5 + 3;
+            _state.particles.push(p);
+        }
+
+        UI.pulseHUD('hud-gold');
     }
 
     /* ======== 타워 강화/매각 ======== */

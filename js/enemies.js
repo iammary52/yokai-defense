@@ -37,6 +37,12 @@ class Enemy {
         this.slowTimer = 0;
         this.slowFactor = 1;
 
+        // 히트 플래시 효과
+        this._hitFlash = 0;
+
+        // 텐구 비행 효과
+        this._flyAngle = 0;
+
         // 죽음 파티클
         this._deathAnim = 0;
         this._deathActive = false;
@@ -45,7 +51,7 @@ class Enemy {
     get hpRatio() { return Math.max(0, this.hp / this.maxHP); }
 
     applySlow(factor, duration) {
-        if (this.slowFactor > factor) return; // 더 강한 감속이면 무시
+        if (this.slowFactor > factor) return;
         this.slowFactor = factor;
         this.slowTimer = duration || 1.5;
     }
@@ -58,6 +64,16 @@ class Enemy {
         } else {
             this.speed = this.baseSpeed;
             this.slowFactor = 0;
+        }
+
+        // 히트 플래시 감소
+        if (this._hitFlash > 0) {
+            this._hitFlash -= dt;
+        }
+
+        // 텐구 비행 애니메이션
+        if (this.defId === 'tengu') {
+            this._flyAngle += dt * 6;
         }
 
         if (this.pathIndex >= this.pathPoints.length - 1) {
@@ -86,10 +102,11 @@ class Enemy {
 
     takeDamage(amount) {
         this.hp -= amount;
+        this._hitFlash = 0.12; // 히트 플래시 0.12초
         if (this.hp <= 0 && !this.isDead) {
             this.isDead = true;
             this._deathActive = true;
-            this._deathAnim = 0.5; // 0.5초 파티클
+            this._deathAnim = 0.5;
         }
     }
 
@@ -106,32 +123,69 @@ class Enemy {
             ctx.shadowBlur = 12;
         }
 
+        // 텐구 비행 효과 (상하 흔들림 + 그림자)
+        let drawY = y;
+        if (this.defId === 'tengu') {
+            drawY = y + Math.sin(this._flyAngle) * 4;
+            // 지면 그림자
+            ctx.save();
+            ctx.globalAlpha = 0.25;
+            ctx.beginPath();
+            ctx.ellipse(x, y + size + 3, size * 0.7, size * 0.25, 0, 0, Math.PI * 2);
+            ctx.fillStyle = '#000';
+            ctx.fill();
+            ctx.restore();
+        }
+
+        // 히트 플래시 효과
+        if (this._hitFlash > 0) {
+            ctx.shadowColor = '#fff';
+            ctx.shadowBlur = 20;
+        }
+
         // 몸체
         ctx.beginPath();
-        ctx.arc(x, y, size, 0, Math.PI * 2);
+        ctx.arc(x, drawY, size, 0, Math.PI * 2);
+
+        if (this._hitFlash > 0) {
+            // 피격 시 밝은 색으로 반짝
+            const flashAlpha = this._hitFlash / 0.12;
+            ctx.fillStyle = `rgba(255,255,255,${flashAlpha * 0.7})`;
+            ctx.fill();
+            ctx.beginPath();
+            ctx.arc(x, drawY, size, 0, Math.PI * 2);
+        }
+
         ctx.fillStyle = this.def.color;
         ctx.fill();
         ctx.strokeStyle = this.def.outlineColor;
         ctx.lineWidth = 2;
         ctx.stroke();
 
-        // 이모지
-        ctx.font = `${size * 1.1}px serif`;
-        ctx.textAlign = 'center';
-        ctx.textBaseline = 'middle';
-        ctx.fillText(this.def.emoji.replace(/[🔴🟠🟣🟡]/g, ''), x, y);
+        // 보스 특수 후광
+        if (this.defId === 'boss') {
+            ctx.save();
+            ctx.globalAlpha = 0.2 + Math.sin(Date.now() * 0.005) * 0.1;
+            ctx.beginPath();
+            ctx.arc(x, drawY, size + 8, 0, Math.PI * 2);
+            ctx.strokeStyle = '#ffd700';
+            ctx.lineWidth = 2;
+            ctx.shadowColor = '#ffd700';
+            ctx.shadowBlur = 20;
+            ctx.stroke();
+            ctx.restore();
+        }
 
         // 아이콘 레이블
         ctx.font = `bold ${size * 0.7}px sans-serif`;
         ctx.fillStyle = '#fff';
         ctx.textAlign = 'center';
         ctx.textBaseline = 'middle';
-        ctx.fillText(
-            this.def.id === 'small' ? '小' :
-                this.def.id === 'normal' ? '鬼' :
-                    this.def.id === 'large' ? '大' : '👹',
-            x, y
-        );
+        const label = this.def.id === 'small' ? '小' :
+            this.def.id === 'normal' ? '鬼' :
+                this.def.id === 'large' ? '大' :
+                    this.def.id === 'tengu' ? '天' : '👹';
+        ctx.fillText(label, x, drawY);
 
         ctx.restore();
 
@@ -155,6 +209,14 @@ class Enemy {
             r > 0.25 ? '#fd9644' : '#e74c3c';
         ctx.fillStyle = color;
         ctx.fillRect(barX, barY, barW * r, barH);
+
+        // 히트 시 HP바도 반짝
+        if (this._hitFlash > 0) {
+            ctx.globalAlpha = this._hitFlash / 0.12 * 0.5;
+            ctx.fillStyle = '#fff';
+            ctx.fillRect(barX, barY, barW * r, barH);
+        }
+
         ctx.restore();
     }
 }

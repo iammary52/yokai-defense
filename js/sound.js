@@ -126,6 +126,15 @@ const SoundSystem = (() => {
         _osc(784, 'sine', t + 0.08, 0.06, 0.35);
     }
 
+    // 키츠네 – 여우불 소리 (신비로운 종소리)
+    function playKitsuneShoot() {
+        if (!_ctx || !_sfxEnabled || !_throttle('kitsune')) return;
+        const t = _ctx.currentTime;
+        _osc(1047, 'sine', t, 0.1, 0.35);
+        _osc(1319, 'sine', t + 0.03, 0.08, 0.3);
+        _osc(1568, 'sine', t + 0.06, 0.06, 0.25);
+    }
+
     // 적(요괴) 사망 – 요기 소멸음
     function playEnemyDeath() {
         if (!_ctx || !_sfxEnabled) return;
@@ -158,7 +167,6 @@ const SoundSystem = (() => {
     function playWaveClear() {
         if (!_ctx || !_sfxEnabled) return;
         const t = _ctx.currentTime;
-        // 일본 펜타토닉 A♭ 단음계 상승
         [523, 659, 784, 1047, 1319].forEach((f, i) => {
             _osc(f, 'sine', t + i * 0.14, 0.22, 0.5);
         });
@@ -211,9 +219,44 @@ const SoundSystem = (() => {
         });
     }
 
+    // 보스 경고 – 불길한 울림
+    function playBossWarning() {
+        if (!_ctx || !_sfxEnabled) return;
+        const t = _ctx.currentTime;
+        _noise(0.5, 80, 'lowpass', 1.0);
+        _osc(55, 'sine', t, 0.5, 0.8);
+        _osc(55, 'sine', t + 0.6, 0.4, 0.7);
+        _osc(82, 'sine', t + 1.1, 0.5, 0.6);
+        // 경고 벨
+        _osc(440, 'square', t + 0.2, 0.15, 0.4);
+        _osc(440, 'square', t + 0.5, 0.15, 0.4);
+        _osc(440, 'square', t + 0.8, 0.15, 0.4);
+    }
+
+    // 보스 처치 – 강렬한 폭발 + 승리
+    function playBossDefeat() {
+        if (!_ctx || !_sfxEnabled) return;
+        const t = _ctx.currentTime;
+        _noise(0.5, 200, 'lowpass', 0.9);
+        _osc(110, 'sine', t, 0.3, 0.7);
+        // 승리 음
+        [659, 784, 1047, 1319].forEach((f, i) => {
+            _osc(f, 'sine', t + 0.3 + i * 0.12, 0.18, 0.5);
+        });
+    }
+
+    // 파워업 수집 – 반짝이는 상승음
+    function playPowerUp() {
+        if (!_ctx || !_sfxEnabled) return;
+        const t = _ctx.currentTime;
+        [1047, 1319, 1568, 2093].forEach((f, i) => {
+            _osc(f, 'sine', t + i * 0.06, 0.1, 0.4);
+        });
+        _osc(2093, 'sine', t + 0.24, 0.15, 0.5);
+    }
+
     /* ─── 배경음악 (일본풍 펜타토닉) ─── */
 
-    // 펜타토닉 스케일: A B D E G (A 단음계)
     const PENTATONIC = [220, 247, 294, 330, 392, 440, 494, 587, 659, 784, 880];
 
     function startMusic() {
@@ -247,12 +290,12 @@ const SoundSystem = (() => {
         // ─ 타이코 박자 ─
         for (let i = 0; i < 32; i++) {
             const bt = t + beat * i * 0.5;
-            if (i % 8 === 0) _drumBeat(bt, 60, 0.22, 0.28);      // 큰 북
-            if (i % 8 === 4) _drumBeat(bt, 150, 0.1, 0.18);       // 작은 북
-            if (i % 4 === 2) _drumBeat(bt, 6000, 0.022, 0.06);    // 방울
+            if (i % 8 === 0) _drumBeat(bt, 60, 0.22, 0.28);
+            if (i % 8 === 4) _drumBeat(bt, 150, 0.1, 0.18);
+            if (i % 4 === 2) _drumBeat(bt, 6000, 0.022, 0.06);
         }
 
-        // ─ 베이스 (シ 느낌의 저음) ─
+        // ─ 베이스 ─
         const bassSeq = [
             110, 0, 110, 0, 98, 0, 110, 0,
             110, 0, 110, 0, 130, 0, 110, 0,
@@ -264,8 +307,7 @@ const SoundSystem = (() => {
             _oscMusic(f, 'sine', beat * i * 0.5, beat * 0.8, 0.18, [120, 'lowpass']);
         });
 
-        // ─ 샤쿠하치 느낌의 멜로디 ─
-        // A 단조 펜타토닉: A(220) B(247) D(294) E(330) G(392)
+        // ─ 샤쿠하치 멜로디 ─
         const melody = [
             440, 0,   494, 0,   587, 494, 0,   440,
             0,   440, 494, 0,   659, 0,   587, 0,
@@ -282,7 +324,7 @@ const SoundSystem = (() => {
             _oscMusic(f, 'triangle', beat * i * 0.5, beat * 0.55, 0.13, [3000, 'lowpass']);
         });
 
-        // ─ 코토(琴) 느낌의 반주 화음 ─
+        // ─ 코토 화음 ─
         const chordBars = [
             [220, 294, 392], [220, 294, 392], [196, 261, 349], [220, 294, 392],
             [247, 330, 440], [247, 330, 440], [220, 294, 392], [220, 294, 392],
@@ -363,8 +405,10 @@ const SoundSystem = (() => {
     return {
         init, resume,
         playMikoShoot, playSamuraiShoot, playNinjaShoot, playOnmyojiShoot,
+        playKitsuneShoot,
         playEnemyDeath, playAlert, playWaveStart, playWaveClear,
         playBuild, playUpgrade, playSell, playGameOver, playGameClear,
+        playBossWarning, playBossDefeat, playPowerUp,
         startMusic, stopMusic,
         toggleMusic, toggleSfx,
         isMusicOn, isSfxOn,
